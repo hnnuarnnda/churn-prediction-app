@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prediksi Customer Churn</title>
+<script src="/static/vue.global.prod.js"></script>
+<style>
+  :root{--navy:#12284C;--teal:#1B9AAA;--bg:#F2F6FA;--ink:#1F2937;--mute:#6B7280}
+  *{box-sizing:border-box} body{margin:0;font-family:Segoe UI,Calibri,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+  header{background:var(--navy);color:#fff;padding:22px 32px} header h1{margin:0;font-size:24px} header p{margin:4px 0 0;color:#C9D6E8;font-size:14px}
+  main{max-width:1100px;margin:24px auto;padding:0 16px;display:grid;grid-template-columns:1fr 340px;gap:20px}
+  @media(max-width:860px){main{grid-template-columns:1fr}}
+  .card{background:#fff;border-radius:12px;padding:22px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  h2{margin:0 0 14px;font-size:18px;color:var(--navy)} .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
+  label{display:block;font-size:13px;color:var(--mute);margin-bottom:4px} select,input{width:100%;padding:8px 10px;border:1px solid #cfd8e3;border-radius:8px;font-size:14px;background:#fff}
+  .actions{margin-top:18px;display:flex;gap:10px;flex-wrap:wrap}
+  button{border:0;border-radius:8px;padding:10px 18px;font-size:15px;cursor:pointer}
+  .primary{background:var(--teal);color:#fff;font-weight:600} .ghost{background:#E5ECF4;color:var(--navy)} button:disabled{opacity:.6;cursor:wait}
+  .result{text-align:center} .pct{font-size:52px;font-weight:700;margin:6px 0} .bar{height:12px;background:#E5ECF4;border-radius:6px;overflow:hidden;margin:10px 0 16px}
+  .bar div{height:100%;transition:width .4s} .badge{display:inline-block;padding:6px 16px;border-radius:20px;color:#fff;font-weight:600}
+  .rendah{background:#2e9e5b}.sedang{background:#e0962b}.tinggi{background:#d64545}
+  .hint{color:var(--mute);font-size:13px;margin-top:14px;text-align:left} .err{color:#d64545;font-size:14px;margin-top:12px}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Prediksi Customer Churn</h1>
+    <p>Tugas Besar Machine Learning (Part 3) - Hannu Dwi Arnanda (202343501443)</p>
+  </header>
+  <main>
+    <section class="card">
+      <h2>Data Pelanggan</h2>
+      <div class="grid">
+        <div v-for="f in fields" :key="f.key">
+          <label :for="f.key">{{ f.label }}</label>
+          <select v-if="f.options" :id="f.key" v-model="form[f.key]">
+            <option v-for="o in f.options" :key="o[0]" :value="o[0]">{{ o[1] }}</option>
+          </select>
+          <input v-else :id="f.key" type="number" min="0" :step="f.step || 1" v-model.number="form[f.key]">
+        </div>
+      </div>
+      <div class="actions">
+        <button class="primary" :disabled="loading" @click="predict">{{ loading ? 'Memproses...' : 'Prediksi' }}</button>
+        <button class="ghost" @click="preset('high')">Contoh risiko tinggi</button>
+        <button class="ghost" @click="preset('low')">Contoh risiko rendah</button>
+      </div>
+      <p class="err" v-if="error">{{ error }}</p>
+    </section>
+
+    <aside class="card result">
+      <h2>Hasil Prediksi</h2>
+      <div v-if="!result" class="hint">Isi data pelanggan lalu tekan <b>Prediksi</b>.</div>
+      <div v-else>
+        <div>Probabilitas churn</div>
+        <div class="pct">{{ (result.churn_probability * 100).toFixed(1) }}%</div>
+        <div class="bar"><div :class="result.risk" :style="{width: (result.churn_probability*100)+'%'}"></div></div>
+        <span class="badge" :class="result.risk">Risiko {{ result.risk }}</span>
+        <p class="hint">
+          {{ result.will_churn
+            ? 'Pelanggan ini diprediksi akan churn. Disarankan masuk daftar prioritas program retensi.'
+            : 'Pelanggan ini diprediksi tetap berlangganan.' }}
+          <br>Ambang batas model: {{ (result.threshold*100).toFixed(0) }}%.
+        </p>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<script>
+const { createApp, reactive, ref } = Vue;
+const API = '';
+const yn = [['Yes','Ya'],['No','Tidak']];
+const ynNet = [['Yes','Ya'],['No','Tidak'],['No internet service','Tanpa internet']];
+
+createApp({
+  setup() {
+    const fields = [
+      {key:'gender', label:'Jenis kelamin', options:[['Female','Perempuan'],['Male','Laki-laki']]},
+      {key:'SeniorCitizen', label:'Lansia (senior)', options:[[0,'Bukan'],[1,'Ya']]},
+      {key:'Partner', label:'Punya pasangan', options:yn},
+      {key:'Dependents', label:'Punya tanggungan', options:yn},
+      {key:'tenure', label:'Lama berlangganan (bulan)'},
+      {key:'PhoneService', label:'Layanan telepon', options:yn},
+      {key:'MultipleLines', label:'Banyak saluran', options:[['Yes','Ya'],['No','Tidak'],['No phone service','Tanpa telepon']]},
+      {key:'InternetService', label:'Layanan internet', options:[['DSL','DSL'],['Fiber optic','Fiber optic'],['No','Tidak ada']]},
+      {key:'OnlineSecurity', label:'Online security', options:ynNet},
+      {key:'OnlineBackup', label:'Online backup', options:ynNet},
+      {key:'DeviceProtection', label:'Proteksi perangkat', options:ynNet},
+      {key:'TechSupport', label:'Technical support', options:ynNet},
+      {key:'StreamingTV', label:'Streaming TV', options:ynNet},
+      {key:'StreamingMovies', label:'Streaming film', options:ynNet},
+      {key:'Contract', label:'Jenis kontrak', options:[['Month-to-month','Bulanan'],['One year','1 tahun'],['Two year','2 tahun']]},
+      {key:'PaperlessBilling', label:'Tagihan tanpa kertas', options:yn},
+      {key:'PaymentMethod', label:'Metode pembayaran', options:[['Electronic check','Electronic check'],['Mailed check','Mailed check'],['Bank transfer (automatic)','Transfer bank otomatis'],['Credit card (automatic)','Kartu kredit otomatis']]},
+      {key:'MonthlyCharges', label:'Tagihan bulanan', step:0.01},
+    ];
+    const presets = {
+      high: {gender:'Female',SeniorCitizen:0,Partner:'No',Dependents:'No',tenure:2,PhoneService:'Yes',MultipleLines:'No',InternetService:'Fiber optic',OnlineSecurity:'No',OnlineBackup:'No',DeviceProtection:'No',TechSupport:'No',StreamingTV:'No',StreamingMovies:'No',Contract:'Month-to-month',PaperlessBilling:'Yes',PaymentMethod:'Electronic check',MonthlyCharges:80},
+      low:  {gender:'Male',SeniorCitizen:0,Partner:'Yes',Dependents:'Yes',tenure:60,PhoneService:'Yes',MultipleLines:'No',InternetService:'DSL',OnlineSecurity:'Yes',OnlineBackup:'Yes',DeviceProtection:'Yes',TechSupport:'Yes',StreamingTV:'No',StreamingMovies:'No',Contract:'Two year',PaperlessBilling:'No',PaymentMethod:'Credit card (automatic)',MonthlyCharges:55},
+    };
+    const form = reactive({...presets.high});
+    const result = ref(null), loading = ref(false), error = ref('');
+
+    function preset(name){ Object.assign(form, presets[name]); result.value = null; error.value = ''; }
+    async function predict(){
+      loading.value = true; error.value = '';
+      try {
+        const res = await fetch(API + '/predict', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(form)});
+        if (!res.ok) throw new Error('Data tidak valid (kode ' + res.status + ')');
+        result.value = await res.json();
+      } catch (e) {
+        error.value = 'Gagal memanggil API: ' + e.message + '. Pastikan server FastAPI sudah berjalan.';
+      } finally { loading.value = false; }
+    }
+    return {fields, form, result, loading, error, preset, predict};
+  }
+}).mount('#app');
+</script>
+</body>
+</html>
